@@ -1,30 +1,22 @@
-<<<<<<< HEAD
-resources/
-
-.venv/
-env/
 __pycache__/
 *.pyc
+.venv/
+env/
 
-data/
-experiments/logs/
-experiments/checkpoints/
-
-.ipynb_checkpoints/
-
-*.log
-
-=======
-﻿__pycache__/
-*.pyc
-data/
+# Dati e feature: solo la cartella data/ in cima al repo.
+# Senza la barra iniziale verrebbe ignorato anche il codice in src/data/.
+/data/
 features/
 features_imagenet/
 weights/
+resources/
+
+# Modelli e log
 experiments/checkpoints/
 *.pt
 *.pth
 logs/
+*.log
+
 .ipynb_checkpoints/
->>>>>>> origin/risultati-finali
 .DS_Store

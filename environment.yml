@@ -2,26 +2,6 @@ name: dl-project
 channels:
   - pytorch
   - nvidia
-<<<<<<< HEAD
-  - defaults
-dependencies:
-  - python=3.10
-  - pip
-  - pytorch
-  - torchvision
-  - torchaudio
-  - pytorch-cuda=11.8 # Modificare a seconda del target
-  # Add other conda packages here
-  - pip:
-      - numpy
-      - pandas
-      - matplotlib
-      - scikit-learn
-      - pyyaml
-      - tensorboard
-      - tqdm
-      # Add other pip-only packages here
-=======
   - conda-forge
 dependencies:
   - python=3.10
@@ -29,6 +9,8 @@ dependencies:
   - torchvision>=0.15
   - pytorch-cuda=11.8
   - numpy
+  - pandas
+  - ipython
   - pyyaml
   - scikit-learn
   - matplotlib
@@ -36,4 +18,3 @@ dependencies:
   - pip
   - pip:
       - av            # video decoding backend for torchvision.io.read_video
->>>>>>> origin/risultati-finali
