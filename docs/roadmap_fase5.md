@@ -569,7 +569,7 @@ con più clip si abbassano.
 | `src/evaluation/final_figures.py` | figure di P6 |
 | `src/evaluation/encoder_compare.py` | confronto MPNet–BERT sul test (P5) |
 | `src/evaluation/plot_tsne.py` | t-SNE dello spazio appreso (P7) |
-| `experiments/final/` | checkpoint scelti, `manifest.json` (scelta e sha256), risultati di P6 (su git, tranne i checkpoint) |
+| `experiments/final/` | checkpoint scelti, `manifest.json` (scelta e sha256), risultati di P6 (tutto su git: i 6 checkpoint del manifest, `classe_s*` e `diag_s*`, ma non le copie `bert_*`) |
 | `experiments/archivio_v1/` | checkpoint, log e risultati del test della pipeline v1 |
 | `*/subset4p/`, `figures/figures4p/` | archivio dello studio pilota sul subset di 4 partecipanti (split, feature testo, log, checkpoint, figure) |
 | `src/evaluation/error_analysis.py` | R@10 per verbo e per frequenza, tipi di errore e coppie confuse del top-1 (P7) |
