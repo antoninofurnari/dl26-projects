@@ -28,3 +28,6 @@ experiments/archivio_v1/checkpoints/
 experiments/archivio_v1/final/*.pt
 
 experiments/final/*.ckpt
+# eccezione: i 6 checkpoint del manifest (classe e diag) sono su git, per valutare senza riallenare
+!experiments/final/classe_s*.ckpt
+!experiments/final/diag_s*.ckpt
