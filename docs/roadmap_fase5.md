@@ -576,7 +576,8 @@ con più clip si abbassano.
 | `src/evaluation/zero_shot_sinonimi.py` | zero-shot sulle parole: frasi del test con sinonimi mai visti in training |
 | `src/evaluation/demo_clip_esterne.py` | demo su clip esterne (Pexels): figura frasi × clip e `--query` per frasi libere |
 | `experiments/demo/clips.csv` | clip della demo: frase, taglio, file originale, link e licenza (i video stanno in `data/demo/clips/`) |
-| `experiments/configs/*.yaml` | non usato: la config di ogni run sta nel suo nome, nel checkpoint e su wandb |
+| `experiments/configs/final.yaml` | config del modello finale, letta da `train.py --config` (la riga di comando vale più del file) |
+| `experiments/configs/grid.yaml` | griglia di P4 (una lista di valori per opzione), letta da `grid.py` |
 | `experiments/checkpoints/` | pesi migliori (fuori da git) |
 | `experiments/logs/` | un CSV per run, più i CSV di riepilogo (P4, ridge, baseline, encoder) |
 | `figures/` | grafici, con nome che indica fase, config e seed; note di lettura nei `.md` |
