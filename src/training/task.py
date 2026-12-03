@@ -18,6 +18,7 @@ import torch
 
 from evaluation.linear_alignment import evaluate
 from models.heads import DualHead
+from models.text_finetune import MpnetTail
 from training.loss import InfoNCE
 
 
@@ -97,5 +98,41 @@ class RetrievalTask(pl.LightningModule):  # pylint: disable=too-many-ancestors
         # niente weight decay su tau: la spingerebbe verso 1 (log tau verso 0) senza motivo
         return torch.optim.AdamW([
             {"params": self.model.parameters(), "weight_decay": self.hparams.weight_decay},
+            {"params": self.loss_fn.parameters(), "weight_decay": 0.0},
+        ], lr=self.hparams.lr)
+
+
+class FinetuneTask(RetrievalTask):  # pylint: disable=too-many-ancestors
+    """RetrievalTask con gli ultimi `finetune_layers` layer di MPNet allenabili.
+
+    Il testo del batch non e' piu' un vettore gia' pronto ma la coppia (hidden, maschera) prodotta da
+    HiddenPairs/pad_collate: MpnetTail porta hidden al vettore di frase, che poi si standardizza con
+    le statistiche del train (le stesse del modello congelato) e passa nella testa del testo.
+    training_step e validazione sono quelli di RetrievalTask.
+
+    lr_text: learning rate degli strati di MPNet (le teste e tau usano lr).
+    """
+
+    # pylint: disable-next=too-many-arguments,too-many-positional-arguments,too-many-locals
+    def __init__(self, video_dim, text_dim, hidden=1024, dim=256, dropout=0.1,
+                 lr=1e-3, weight_decay=1e-2, fixed_tau=False, stats=None, val_meta=None,
+                 val_unseen=None, finetune_layers=4, lr_text=1e-5):
+        super().__init__(video_dim, text_dim, hidden, dim, dropout, lr, weight_decay, fixed_tau,
+                         stats=stats, val_meta=val_meta, val_unseen=val_unseen)
+        self.save_hyperparameters(ignore=["stats", "val_meta", "val_unseen"])
+        self.tail = MpnetTail(finetune_layers)
+
+    def forward(self, video, text):  # pylint: disable=arguments-differ
+        """(z_v, z_t) da video standardizzato e testo = (hidden, maschera)."""
+        hidden, mask = text
+        text_feat = (self.tail(hidden, mask) - self.text_mean) / self.text_std
+        return self.model(video, text_feat)
+
+    def configure_optimizers(self):
+        """Tre gruppi: teste con weight decay, strati di MPNet con lr_text, tau senza."""
+        return torch.optim.AdamW([
+            {"params": self.model.parameters(), "weight_decay": self.hparams.weight_decay},
+            {"params": [p for p in self.tail.parameters() if p.requires_grad],
+             "weight_decay": self.hparams.weight_decay, "lr": self.hparams.lr_text},
             {"params": self.loss_fn.parameters(), "weight_decay": 0.0},
         ], lr=self.hparams.lr)
