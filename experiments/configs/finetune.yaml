@@ -1,0 +1,23 @@
+# Fine-tuning parziale di MPNet (Extra 1): stessa config di final.yaml piu' gli ultimi N layer
+# dell'encoder di testo allenabili. Vedi docs/roadmap_extra1_finetuning.md.
+#
+# Prima serve la cache degli hidden state:
+#   python src/datasets/extract_text_hidden.py --layers 4
+# Uso:  python src/training/train.py --config experiments/configs/finetune.yaml --seed 0
+
+encoder: mpnet
+hidden: 1024
+dim: 128
+dropout: 0.3
+lr: 1.0e-4              # teste di proiezione
+weight_decay: 1.0e-2
+batch: 256
+fixed_tau: true
+positives: classe
+epochs: 200
+patience: 10
+seed: 0
+accelerator: cpu
+
+finetune_layers: 4      # ultimi N layer di MPNet allenati (0 = congelato)
+lr_text: 1.0e-5         # learning rate di quei layer

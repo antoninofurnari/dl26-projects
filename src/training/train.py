@@ -48,10 +48,10 @@ sys.path.insert(0, str(ROOT / "src"))
 from evaluation.linear_alignment import CRITERION, OUT as RIDGE_LOG  # noqa: E402
 from evaluation.linear_alignment import unseen_mask  # noqa: E402
 from training.callbacks import MetricHistoryCallback  # noqa: E402
-from training.task import RetrievalTask  # noqa: E402
+from training.task import FinetuneTask, RetrievalTask  # noqa: E402
 # POSITIVES: quali coppie del batch sono positive nella loss (vedi loss.py e dataset.py):
 # diag = solo la propria (InfoNCE classica), frase = stessa narrazione, classe = stesso verbo e nome
-from utils.dataset import POSITIVES, FeaturePairs  # noqa: E402
+from utils.dataset import POSITIVES, FeaturePairs, HiddenPairs, pad_collate  # noqa: E402
 
 LOG_DIR = ROOT / "experiments/logs"
 CKPT_DIR = ROOT / "experiments/checkpoints"
@@ -63,7 +63,7 @@ VAL_SEED = 0        # seed della permutazione fissa dei batch della loss di val
 warnings.filterwarnings("ignore", ".*does not have many workers.*")
 
 
-def make_data(encoder, positives, batch, seed):
+def make_data(encoder, positives, batch, seed, finetune_layers=0):
     """Dataset di train e val, i loro DataLoader e l'ordine in cui il val loader produce le clip.
 
     Train: mescolato a ogni epoca, con un generatore dedicato al seed della run.
@@ -71,13 +71,24 @@ def make_data(encoder, positives, batch, seed):
     di split.csv i batch conterrebbero clip della stessa sessione (negativi piu' difficili) e la
     loss non sarebbe confrontabile con quella di train; fissa, le sue variazioni tra un'epoca e
     l'altra dipendono solo dal modello e non dal caso.
+
+    finetune_layers > 0: il testo e' l'output del layer 12 - N di MPNet (HiddenPairs) invece delle
+    feature gia' finite, e i batch si completano con il padding (pad_collate).
     """
-    ds_tr = FeaturePairs(encoder, "train", positives=positives)
-    ds_va = FeaturePairs(encoder, "val", stats=ds_tr.stats, positives=positives)
-    train_loader = DataLoader(ds_tr, batch_size=batch, shuffle=True,
+    if finetune_layers > 0:
+        keep = 12 - finetune_layers
+        ds_tr = HiddenPairs("train", keep, positives=positives)
+        ds_va = HiddenPairs("val", keep, stats=ds_tr.stats, positives=positives)
+        collate = pad_collate
+    else:
+        ds_tr = FeaturePairs(encoder, "train", positives=positives)
+        ds_va = FeaturePairs(encoder, "val", stats=ds_tr.stats, positives=positives)
+        collate = None                       # collate di default
+    train_loader = DataLoader(ds_tr, batch_size=batch, shuffle=True, collate_fn=collate,
                               generator=torch.Generator().manual_seed(seed))
     perm = torch.randperm(len(ds_va), generator=torch.Generator().manual_seed(VAL_SEED)).numpy()
-    val_loader = DataLoader(Subset(ds_va, perm.tolist()), batch_size=batch, shuffle=False)
+    val_loader = DataLoader(Subset(ds_va, perm.tolist()), batch_size=batch, shuffle=False,
+                            collate_fn=collate)
     return ds_tr, ds_va, train_loader, val_loader, perm
 
 
@@ -101,8 +112,10 @@ def run_name(args):
     # diag non aggiunge niente al nome: le run fatte prima della variante multi-positivo
     # (griglia di P4 e seed) restano riconosciute e non vengono sovrascritte
     pos = "" if args.positives == "diag" else f"_pos{args.positives}"
+    # senza fine-tuning niente suffisso: i nomi delle run gia' fatte non cambiano
+    ft = f"_ft{args.finetune_layers}" if args.finetune_layers > 0 else ""
     return (f"{args.encoder}_h{args.hidden}_d{args.dim}_p{args.dropout}"
-            f"_lr{args.lr:g}_b{args.batch}_{tau}{pos}_s{args.seed}")
+            f"_lr{args.lr:g}_b{args.batch}_{tau}{pos}{ft}_s{args.seed}")
 
 
 def config_to_argv(path):
@@ -155,6 +168,10 @@ def parse_args(argv=None):
                         help="tau fissa a 0.07 (default: appresa)")
     parser.add_argument("--positives", default="diag", choices=POSITIVES,
                         help="coppie positive nella loss: diag (classica), frase, classe")
+    parser.add_argument("--finetune-layers", type=int, default=0,
+                        help="ultimi N layer di MPNet allenati (0 = encoder congelato, come sempre)")
+    parser.add_argument("--lr-text", type=float, default=1e-5,
+                        help="learning rate degli N layer di MPNet (solo con --finetune-layers)")
     parser.add_argument("--epochs", type=int, default=200)
     parser.add_argument("--patience", type=int, default=10)
     parser.add_argument("--seed", type=int, default=0)
@@ -168,6 +185,10 @@ def parse_args(argv=None):
     parser.add_argument("--wandb-mode", default="online", choices=["online", "offline", "disabled"],
                         help="offline: salva in locale, poi 'wandb sync'; disabled: niente wandb")
     args = parser.parse_args(argv)
+    if args.finetune_layers > 0 and args.encoder != "mpnet":
+        parser.error("--finetune-layers e' disponibile solo con --encoder mpnet")
+    if not 0 <= args.finetune_layers <= 12:
+        parser.error("--finetune-layers deve stare tra 0 e 12")
     if args.name is None:
         args.name = run_name(args)
     return args
@@ -179,16 +200,20 @@ def main():  # pylint: disable=too-many-locals
     pl.seed_everything(args.seed)                           # inizializzazione dei pesi e dropout
 
     ds_tr, ds_va, train_loader, val_loader, perm = make_data(
-        args.encoder, args.positives, args.batch, args.seed)
+        args.encoder, args.positives, args.batch, args.seed, args.finetune_layers)
     # True per le clip di val la cui coppia (verbo, nome) non compare nel train
     unseen = unseen_mask(ds_tr.meta, ds_va.meta)
     # il task riceve gli embedding di val nell'ordine del val loader (perm): metadati e maschera
     # vanno riordinati allo stesso modo, cosi' la riga i della similarita' e' ancora la clip i
-    task = RetrievalTask(ds_tr.video.shape[1], ds_tr.text.shape[1], args.hidden, args.dim,
-                         args.dropout, args.lr, args.weight_decay, args.fixed_tau,
-                         stats=ds_tr.stats,
-                         val_meta={k: v[perm] for k, v in ds_va.meta.items()},
-                         val_unseen=unseen[perm])
+    task_args = (ds_tr.video.shape[1], ds_tr.text.shape[1], args.hidden, args.dim,
+                 args.dropout, args.lr, args.weight_decay, args.fixed_tau)
+    task_kwargs = dict(stats=ds_tr.stats, val_meta={k: v[perm] for k, v in ds_va.meta.items()},
+                       val_unseen=unseen[perm])
+    if args.finetune_layers > 0:
+        task = FinetuneTask(*task_args, **task_kwargs, finetune_layers=args.finetune_layers,
+                            lr_text=args.lr_text)
+    else:
+        task = RetrievalTask(*task_args, **task_kwargs)
 
     monitor = f"val/{CRITERION}"
     # min_delta 0 e confronto stretto: migliora solo un valore strettamente maggiore,
@@ -197,7 +222,9 @@ def main():  # pylint: disable=too-many-locals
     checkpoint = ModelCheckpoint(dirpath=CKPT_DIR, filename=args.name, monitor=monitor,
                                  mode="max", save_top_k=1, save_weights_only=True,
                                  enable_version_counter=False)   # sovrascrive, niente <nome>-v1
-    history = MetricHistoryCallback(LOG_DIR / f"train_{args.name}.csv", CRITERION)
+    # col fine-tuning il CSV ha due colonne in piu': tempo dell'epoca e memoria di picco
+    history = MetricHistoryCallback(LOG_DIR / f"train_{args.name}.csv", CRITERION,
+                                    costs=args.finetune_layers > 0)
 
     logger = WandbLogger(project=WANDB_PROJECT, name=args.name, group=args.group,
                          save_dir=str(WANDB_DIR), mode=args.wandb_mode, config=vars(args))
