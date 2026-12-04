@@ -5,7 +5,7 @@ Obiettivo extra della traccia:
 > *Transition from frozen encoders to full model fine-tuning noting improvements versus massive
 > computational cost increases.*
 
-Stato: **progettazione fatta (2026-12-01); F0–F3 fatti (2026-12-03), prossimo passo F4.** Si procede
+Stato: **progettazione fatta (2026-12-01); F0–F6 fatti (2026-12-04), prossimo passo F7.** Si procede
 un passo alla volta (F0 → F7), con una verifica dopo ogni passo.
 
 Vincolo: il progetto è già pubblicato, quindi l'Extra 1 **aggiunge** file e opzioni senza cambiare
@@ -144,9 +144,9 @@ Un file per passo; dopo ogni passo ci si ferma per la verifica.
 | **F1** ✅ | `extract_text_hidden.py` + cache per N = 4 | i layer restanti ridanno `mpnet.npz`: differenza massima 5e-7 | ~2 min |
 | **F2** ✅ | `text_finetune.py` (`MpnetTail`) | stesso output di MPNet completo su un batch | — |
 | **F3** ✅ | `HiddenPairs` in `dataset.py` + `FinetuneTask` in `task.py` | con `lr_text = 0` le prime epoche coincidono con il modello congelato | — |
-| **F4** | `train.py` (`--finetune-layers`, `--lr-text`) + tempo e memoria in `callbacks.py` | `overfit_check` con N = 4 memorizza 256 coppie; run di prova di 2 epoche | ~5 min |
-| **F5** | Esperimenti sul val: N = 4 ai seed 0, 1 e 2 | tabella sul val, media ± std | **~4–6 h** (una notte) |
-| **F6** | `finetune_eval.py`: **una volta** sul test, tabella dei costi, figura | `finetune_test.csv` + figura | ~5 min |
+| **F4** ✅ | `train.py` (`--finetune-layers`, `--lr-text`) + tempo e memoria in `callbacks.py` | `overfit_check` con N = 4 memorizza 256 coppie; run di prova di 2 epoche | ~5 min |
+| **F5** ✅ | Esperimenti sul val: N = 4 ai seed 0, 1 e 2 | tabella sul val, media ± std | **~4–6 h** (una notte) |
+| **F6** ✅ | `finetune_eval.py`: **una volta** sul test, tabella dei costi, figura | `finetune_test.csv` + figura | ~5 min |
 | **F7** | README (riga nella pipeline) e risultati annotati per il report | — | — |
 
 ### Risultato atteso per il report

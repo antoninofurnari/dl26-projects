@@ -39,6 +39,7 @@ frase                ─► MPNet (congelato)       ─► vettore 768 ─► ML
 | 3. Allineamento contrastivo | Teste MLP allenate con InfoNCE multi-positivo, iperparametri scelti sul validation | `src/models/heads.py`, `src/training/` |
 | 4. Valutazione e zero-shot | R@1/5/10 sul test; zero-shot su combinazioni e nomi mai visti, su sinonimi mai visti e su clip esterne | `src/evaluation/evaluate_test.py`, `src/evaluation/zero_shot_sinonimi.py`, `src/evaluation/demo_clip_esterne.py` |
 | Extra: analisi degli errori | Coppie verbo/nome più confuse, R@10 per verbo e per frequenza, tipi di errore, t-SNE | `src/evaluation/error_analysis.py`, `src/evaluation/plot_tsne.py`, `figures/` |
+| Extra: fine-tuning | Ultimi 4 layer di MPNet allenabili, con confronto tra miglioramento e costo di calcolo | `src/models/text_finetune.py`, `src/evaluation/finetune_eval.py` |
 
 ## Risultati in breve
 
@@ -235,6 +236,7 @@ legge i risultati del precedente e scrive i suoi in `experiments/` (numeri) e `f
 | 5 | Fissare i modelli prima di vedere il test | `manifest.json` | no |
 | 6 | Quanto va bene sul test? | `evaluate_test.py` | **sì, una volta** |
 | 7 | Dove sbaglia? Funziona su parole e video mai visti? | `error_analysis.py`, `zero_shot_sinonimi.py`, `demo_clip_esterne.py` | sì, solo lettura |
+| 8 | Allenare anche gli ultimi layer di MPNet migliora il retrieval? Quanto costa? | `extract_text_hidden.py`, `train.py --finetune-layers`, `finetune_eval.py` | **sì, una volta** (solo informativo) |
 
 Il **test set non viene mai usato** prima del passo 6: tutte le scelte (iperparametri, loss, epoca
 migliore) si fanno sul validation.
@@ -361,6 +363,48 @@ checkpoint congelati.
 
 Le note `.md` in `figures/` spiegano come leggere le figure meno immediate.
 
+### 8. Extra: fine-tuning parziale di MPNet
+
+Finora l'encoder di testo era congelato. Qui si lasciano allenare anche i suoi **ultimi 4 layer** (su 12),
+con learning rate 1e-5 (le teste restano a 1e-4), per vedere se il retrieval migliora e quanto costa in più.
+Si fa solo per il testo: per il video servirebbero i video grezzi, che sono stati cancellati dopo
+l'estrazione delle feature.
+
+Il trucco per farlo su CPU: i primi 8 layer restano congelati, quindi per una stessa frase danno sempre lo
+stesso risultato. Si calcola **una volta sola** l'output del layer 8 per ogni frase e lo si salva; a ogni
+passo di training girano solo gli ultimi 4 layer.
+
+```bash
+python src/datasets/extract_text_hidden.py --layers 4          # cache: data/features/text/mpnet_hidden_L8.npz
+python src/training/overfit_check.py --finetune-layers 4        # controllo di correttezza anche con i 4 layer
+python src/training/train.py --config experiments/configs/finetune.yaml --seed 0   # poi 1 e 2
+python src/evaluation/finetune_eval.py                          # test, una volta sola
+```
+
+- `extract_text_hidden.py` controlla da solo che, partendo dalla cache, gli ultimi 4 layer ridiano le feature
+  congelate `mpnet.npz` (differenza massima circa 5e-7).
+- `finetune.yaml` è `final.yaml` più `finetune_layers: 4` e `lr_text`. Senza `--finetune-layers` (default 0)
+  `train.py` si comporta come prima. Il nome della run ha il suffisso `_ft4`.
+- Il log di training ha due colonne in più, `secondi` (per epoca) e `memoria_MB` (picco del processo).
+- I checkpoint `_ft4_s*.ckpt` (circa 120 MB l'uno) restano fuori da git, in `experiments/checkpoints/`.
+- `finetune_eval.py` scrive `experiments/final/finetune_test.csv`, `finetune_costi.csv` e
+  `figures/finetune_costo_vs_recall.png`. Come per `final_test.csv`, si ferma se il file esiste già.
+  `final_test.csv` non viene toccato.
+
+Risultati sul test (media ± deviazione standard su 3 seed):
+
+| Modello | classe R@10 | esatto R@10 | classe R@10 su combinazioni nuove | Parametri allenati | Tempo per epoca | Durata di una run |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| MPNet congelato (finale) | **73.68** ± 0.40 | **14.27** ± 0.27 | **14.76** ± 0.95 | 1.8 M | circa 6 s | circa 7 min |
+| Ultimi 4 layer allenati | 71.54 ± 0.66 | 12.49 ± 0.10 | 10.79 ± 1.94 | 30.2 M | 234 s | circa 5 ore |
+
+Il fine-tuning costa circa **39 volte** di più per epoca e **non migliora**: il modello va un po' peggio, in
+particolare sulle combinazioni nuove. La spiegazione più probabile è l'overfitting: le frasi diverse del
+train sono circa 14.000, poche per muovere 28 milioni di parametri in più. Per questo il modello finale del
+progetto resta quello congelato. Il confronto sul test è solo informativo: tutte le scelte (numero di layer,
+epoca migliore) sono state fatte sul validation. Lo studio completo e le decisioni sono in
+`docs/roadmap_extra1_finetuning.md`.
+
 ### Script di supporto
 
 | Script | A cosa serve |
@@ -382,13 +426,13 @@ Le note `.md` in `figures/` spiegano come leggere le figure meno immediate.
 │   │   ├── epic-kitchens-100-annotations/     # annotazioni ufficiali (CSV di retrieval, classi di verbi e nomi)
 │   │   ├── epic-kitchens-download-scripts/    # downloader ufficiale + parallel_download.py
 │   │   └── dataset-exploration/               # conteggi iniziali per partecipante
-│   ├── models/                # encoder congelati (timesformer.py, text_encoders.py) e teste MLP (heads.py)
+│   ├── models/                # encoder congelati (timesformer.py, text_encoders.py), teste MLP (heads.py), ultimi layer di MPNet allenabili (text_finetune.py)
 │   ├── training/              # loss, LightningModule, train.py, grid.py, overfit_check.py
 │   ├── evaluation/            # metriche, baseline, ridge, valutazione sul test, figure, analisi, zero-shot, demo
 │   └── utils/                 # caricamento delle feature e Dataset delle coppie video–testo
 ├── experiments/
-│   ├── configs/               # final.yaml (modello finale), grid.yaml (griglia di P4)
-│   ├── final/                 # modelli congelati (6 .ckpt + manifest.json) e risultati sul test
+│   ├── configs/               # final.yaml (modello finale), grid.yaml (griglia di P4), finetune.yaml (extra: fine-tuning)
+│   ├── final/                 # modelli congelati (6 .ckpt + manifest.json) e risultati sul test (anche del fine-tuning)
 │   ├── results/               # CSV di riepilogo: baseline, ridge, griglia, seed, confronto encoder
 │   ├── demo/clips.csv         # clip della demo: frase, link Pexels, taglio
 │   ├── archivio_v1/           # risultati della prima versione della pipeline (prima del refactor con Lightning)
@@ -400,7 +444,8 @@ Le note `.md` in `figures/` spiegano come leggere le figure meno immediate.
 ├── docs/
 │   ├── REPORT.md              # relazione del progetto
 │   ├── roadmap_fase5.md       # diario di lavoro: decisioni e risultati passo per passo
-│   └── roadmap_p6_test.md     # protocollo della valutazione sul test, fissato prima di eseguirla
+│   ├── roadmap_p6_test.md     # protocollo della valutazione sul test, fissato prima di eseguirla
+│   └── roadmap_extra1_finetuning.md   # extra: studio, decisioni e passi del fine-tuning parziale
 ├── data/                      # feature, split, clip della demo                (fuori da git)
 └── .github/workflows/pylint.yml  # pylint automatico sulle pull request verso main
 ```
@@ -416,6 +461,7 @@ Le figure in `figures/` hanno un prefisso che dice quale passo della pipeline le
 | `tsne_*_test` | spazio appreso | `plot_tsne.py` |
 | `analisi_` | analisi degli errori | `error_analysis.py` |
 | `zero_shot_`, `demo_` | zero-shot su sinonimi e clip esterne | `zero_shot_sinonimi.py`, `demo_clip_esterne.py` |
+| `finetune_` | costo e guadagno del fine-tuning | `finetune_eval.py` |
 
 ## Licenze
 
